@@ -55,6 +55,7 @@ function efa_config(): array
             'db_path'             => __DIR__ . '/data/eye-for-ai.sqlite',
             'storage_dir'         => __DIR__ . '/data/screenshots',
             'ai_token'            => '',
+            'public_url'          => '',
             'current_user'        => null,
             'current_version'     => null,
             'allow_anonymous'     => true,
@@ -62,6 +63,7 @@ function efa_config(): array
             'max_image_bytes'     => 8 * 1024 * 1024,
             'reports_per_10min'   => 20,
             'auto_close_days'     => 14,
+            'on_event'            => null,
         ];
         $file = __DIR__ . '/config.php';
         $config = array_merge($defaults, is_file($file) ? (array)require $file : []);
@@ -257,8 +259,15 @@ function efa_current_version(?string $scope): ?string
     return is_callable($hook) ? ($hook($scope) ?: null) : null;
 }
 
-/** This script's URL path — screenshot links point back through it (the files themselves are not public). */
-function efa_self_url(): string { return (string)($_SERVER['SCRIPT_NAME'] ?? ''); }
+/**
+ * This script's URL — screenshot links point back through it (the files themselves are not public).
+ * A relative path by default; config 'public_url' makes it absolute, for widgets on other (sub)domains.
+ */
+function efa_self_url(): string
+{
+    $public = (string)(efa_config()['public_url'] ?? '');
+    return $public !== '' ? rtrim($public, '/') : (string)($_SERVER['SCRIPT_NAME'] ?? '');
+}
 
 function efa_event(int $id, string $kind, array $actor, ?string $from = null, ?string $to = null, ?string $body = null): void
 {
@@ -268,6 +277,24 @@ function efa_event(int $id, string $kind, array $actor, ?string $from = null, ?s
         ':a' => $actor['name'], ':at' => $actor['type'], ':c' => efa_now(),
     ]);
     efa_db()->prepare('UPDATE efa_report SET updated_at = :n WHERE id = :id')->execute([':n' => efa_now(), ':id' => $id]);
+    efa_fire_event($id, $kind, $actor, $from, $to, $body);
+}
+
+/**
+ * config 'on_event': called after every recorded event — creation (status → new), status changes
+ * (AI, reporter verify, auto-close) and comments. Use it for notifications. The response has not
+ * been sent yet, so slow work (mail, webhooks) belongs in a shutdown function. A failing hook is
+ * logged and never breaks the request.
+ */
+function efa_fire_event(int $id, string $kind, array $actor, ?string $from, ?string $to, ?string $body): void
+{
+    $hook = efa_config()['on_event'];
+    if (!is_callable($hook)) return;
+    try {
+        $hook($id, $kind, $actor, $from, $to, $body);
+    } catch (Throwable $e) {
+        error_log('[eye-for-ai] on_event hook: ' . $e->getMessage());
+    }
 }
 
 /** Resolved and not verified for N days → Closed, so the queue does not fill with limbo tickets. */
