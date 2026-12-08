@@ -3,6 +3,15 @@
 All notable changes. The editions are versioned separately: **Core** (`core/`), the
 **WordPress** plugin (repository root) and **Standalone** (`standalone/`).
 
+## Core — Unreleased
+
+### Added
+- Reference server: `public_url` config, so screenshot links are absolute when the widget runs on
+  another origin than the server (one backend for several subdomains).
+- Reference server: `on_event` config hook, called after every creation, status change and comment,
+  for notifications such as "fixed, please verify" to the reporter or "still broken" to the team.
+  A failing hook is logged and never breaks the request.
+
 ## Core 2.0.0 — 2026-10-29
 
 First release of the Core edition: the widget rebuilt from production use (a tour-operations
